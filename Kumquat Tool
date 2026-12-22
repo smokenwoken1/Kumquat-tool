@@ -1,0 +1,827 @@
+#!/usr/bin/env python3
+"""KUMQUAT multi-tool. Python 3.8+, no installs needed."""
+import base64, hashlib, ipaddress, json, os, platform, random, re, secrets, shutil, socket, ssl, string, sys, time, webbrowser
+import urllib.request as R, urllib.error as E
+from urllib.parse import quote, quote_plus, urljoin, urlparse
+from concurrent.futures import ThreadPoolExecutor
+from itertools import zip_longest
+
+SKULL = r"""              ..':::''.
+       .-*OOXZ#%#%ZOX*=xx+-'
+     '*O%8&8%&&%%%&##ZO-oxooii+-
+    *#&8@8888%&&&#&ZZ#O-i*ioxci=-'
+  -O%&8&&8&8&#Z%#%%ZZ#+*Xxo*+**+~~:.
+ ~X8&&&88&8%%&##%XZZOXi-oOOc+i**++~:.
+ xZ##                             =-:''
+=XZ##  |/ | | |\/| /^\ | | /^\ ^|^ ~-:'.
+cii*i  |\ \_/ |  | \_X \_/ |~|  |  -:::'
+~++*c  '   '  '  '    ' '  ' '  !  :''''
+~ciioX#XxxZ%ZZOccc+*oXX#XOoc*+=~::''''
+:ici*=:. ..'':-=+--+ci=-:'... .''''''.
+ :~*+.         .'-~~:..         ::''.
+  :**.          '*:-'           '~'.
+  ~#%=.        :c~::''         'o*:.
+  +xXX*~-':'~ixZo:..~i*+=:':~=iZi-:'
+  -+=----=xx=oxc~.  .*oxooOoi+~::''.
+   '*='':=+*-oo~     .*ox+=::'':*:.
+   .ci'..-=~oxO=-='-=-Oci=:''.'oi'
+    io:. -**xc+=*ii**+*++-''. ~X+'
+    *x:' .~~~--~-=~~~-~---::  i#-'
+    :*+:  ~:ccxxiZxxZixxcc:~ 'Ox'.
+     =o+:    ~X-'=~~='-X~   .O#-'
+     .~~~. =--%-o-**-o-%--=.+o:'.
+       .'-=o*+i~*-~~-*=c**i~='.
+          :=*oX####XZZZci~:'
+           .-=*+++=~=+~::'.
+             ...'....'..."""
+F = dict(zip("KUMQATINFOSWEBRLX", (s.split("|") for s in [
+r"\.   ./|@@   @@|@@  @@|@@ @@|@@@@|@@ @@|@@  @@|@@   @@|V     V",
+r"\.   ./|@@   @@|@@   @@|@@   @@|@@   @@|@@   @@|@@   @@|\@@@@@/|  \@/",
+r"\.     ./|@@\   /@@|@@@\ /@@@|@@\@@@/@@|@@ \@/ @@|@@  V  @@|@@     @@|@@     @@|V       V",
+r" /@@@\ |@@   @@|@@   @@|@@   @@|@@   @@|@@ \ @@|@@  \@@| \@@@@\ |      \V",
+r"  /@\  | /@@@\ | @@ @@ |@@   @@|@@   @@|@@@@@@@|@@   @@|@@   @@|V     V",
+r"\     /|@@@@@@@|V @@@ V|  @@@|  @@@|  @@@|  @@@|  \@/|   V",
+r"\.   ./|@@@@@@@|  @@@|  @@@|  @@@|  @@@|  @@@|@@@@@@@|/'   '\ ",
+r"\.   ./|@@\  @@|@@@\ @@|@@@@\@@|@@ @@@@|@@  @@@|@@   @@|@@   @@|V     V",
+r"\.___./|@@@@@@@|@@    V|@@|@@@@@>|@@|@@|@@|V",
+r" /@@@\ |@@   @@|@@   @@|@@   @@|@@   @@|@@   @@|@@   @@| \@@@/ |   V",
+r" /@@@@/|@@   V|@@| \@@\ |  \@@\ |    \@@|     @@|A   @@@|/@@@@/",
+r"\.     ./|@@     @@|@@     @@|@@  A  @@|@@ /@\ @@|@@/@@@\@@|@@@/ \@@@|@@/   \@@|V       V",
+r"\.___./|@@@@@@@|@@    V|@@|@@@@@>|@@|@@    A|@@@@@@@|V     V",
+r"\.___|@@@@@@\ |@@   @@|@@   @@|@@@@@@<|@@   @@|@@   @@|@@@@@@/|V",
+r"\.___|@@@@@@\ |@@   @@|@@   @@|@@@@@@/|@@ \@\ |@@  \@\|@@   @@|V     V",
+r"\.|@@|@@|@@|@@|@@|@@    A|@@@@@@@|V     V",
+r"\.   ./|@@   @@| @@ @@|  @@@|   @|  @@@| @@ @@|@@   @@|V     V"])))
+
+RED, DRED, BONE, DIM, GRN, OFF = ("\033[%sm" % c for c in ("91;1", "31", "97", "90", "92", "0"))
+LANG = 0
+HOME = os.path.join(os.path.expanduser("~"), ".kumquat")
+UA = "Mozilla/5.0 (Kumquat-Tool)"
+
+def t(en, ru): return ru if LANG else en
+def ask(en, ru, default=""):
+    return input(f"{RED} ☠ {BONE}{t(en, ru)}{f' [{default}]' if default else ''}: {OFF}").strip() or default
+def clear(): os.system("cls" if os.name == "nt" else "clear")
+
+def big_rows(word):
+    if not all(c in F for c in word):
+        rows = ["☠  " + " ".join(word) + "  ☠"]
+    else:
+        w = [9 if c in "MW" else 7 for c in word]
+        rows = ["  ".join((F[c] + [""] * 9)[i].ljust(n) for c, n in zip(word, w)) for i in range(9)]
+        if shutil.get_terminal_size().columns < len(rows[0]) + 2: rows = ["☠  " + " ".join(word) + "  ☠"]
+    return [(RED if i < 5 else DRED) + " " + r + OFF for i, r in enumerate(rows)]
+def big(word): print("\n".join(big_rows(word)))
+
+def beside(rows):
+    """Print rows with the skull on their right. Prints nothing and returns False if the window is too narrow."""
+    art = SKULL.split("\n")
+    indent = lambda a: len(a) - len(a.lstrip())
+    # furthest-left column where the skull can sit without touching any text
+    start = max(0, *(len(re.sub(r"\033\[[\d;]*m", "", r)) + 2 - indent(a) for r, a in zip(rows, art)))
+    spare = shutil.get_terminal_size().columns - start - max(map(len, art))
+    if spare < 0: return False
+    col = start + spare // 2 + 1   # centred in the empty space
+    for r, a in zip_longest(rows, art, fillvalue=""):
+        print(f"{r}\033[{col + indent(a)}G{BONE}{a.strip()}{OFF}" if a else r)
+    return True
+
+# ---------- network ----------
+class NoRedirect(R.HTTPRedirectHandler):
+    def redirect_request(self, *a): return None
+def fetch(url, headers=None, data=None, follow=True, timeout=12):
+    req = R.Request(url, data=data, headers={"User-Agent": UA, **(headers or {})})
+    opener = R.build_opener() if follow else R.build_opener(NoRedirect)
+    try:
+        r = opener.open(req, timeout=timeout)
+    except E.HTTPError as err:
+        r = err
+    with r:
+        return r.code, r.headers, r.read(2_000_000).decode("utf-8", "replace")
+def js(url, **kw):
+    code, _, body = fetch(url, **kw)
+    if code >= 400: raise RuntimeError(f"HTTP {code}")
+    return json.loads(body)
+def web(u): return u if "://" in u else "https://" + u
+def host(): 
+    return urlparse(web(ask("Domain / host", "Домен / хост"))).hostname or ""
+def ip_in(): return str(ipaddress.ip_address(ask("IP address", "IP-адрес")))
+def show(d, keys=None):
+    for k in keys or d:
+        v = d.get(k)
+        if v not in (None, "", []):
+            print(f"  {DIM}{k:<16}{BONE}{', '.join(map(str, v)) if isinstance(v, list) else v}{OFF}")
+def lines(seq):
+    for x in seq: print("  " + BONE + str(x) + OFF)
+    if not seq: print(t("  Nothing found.", "  Ничего не найдено."))
+def doh(name, kind):
+    d = js(f"https://cloudflare-dns.com/dns-query?name={quote(name)}&type={kind}", headers={"Accept": "application/dns-json"})
+    return [a["data"] for a in d.get("Answer", [])]
+
+# ---------- osint ----------
+def ip_lookup():
+    show(js(f"http://ip-api.com/json/{ip_in()}?fields=status,message,country,regionName,city,isp,org,as,proxy,hosting,mobile,query"))
+def domain_info():
+    d = js("https://rdap.org/domain/" + host())
+    show(d, ["ldhName", "status"])
+    lines([f"{e['eventAction']}: {e['eventDate']}" for e in d.get("events", [])])
+    lines(["NS " + n.get("ldhName", "") for n in d.get("nameservers", [])])
+    for e in d.get("entities", []):
+        if "registrar" in e.get("roles", []):
+            lines(["Registrar: " + v[3] for v in e.get("vcardArray", [0, []])[1] if v[0] == "fn"])
+def dns_lookup():
+    for ip in sorted({a[4][0] for a in socket.getaddrinfo(host(), None)}):
+        try: ptr = socket.gethostbyaddr(ip)[0]
+        except OSError: ptr = "-"
+        print(f"  {'AAAA' if ':' in ip else 'A':<5}{ip:<40}PTR {ptr}")
+def subdomains():
+    d = js(f"https://crt.sh/?q=%25.{host()}&output=json", timeout=60)
+    lines(sorted({n for c in d for n in c["name_value"].split("\n")}))
+def email_mx(): lines(doh(ask("Email or domain", "Email или домен").split("@")[-1], "MX"))
+
+def database(force=False):
+    os.makedirs(HOME, exist_ok=True)
+    path = os.path.join(HOME, "sherlock.json")
+    if force or not os.path.exists(path):
+        try: d = js("https://data.sherlockproject.xyz", timeout=30)
+        except Exception: d = js("https://raw.githubusercontent.com/sherlock-project/sherlock/master/sherlock_project/resources/data.json", timeout=30)
+        with open(path, "w", encoding="utf-8") as f: json.dump(d, f)
+    with open(path, encoding="utf-8") as f: return json.load(f)
+def check(item, user):
+    name, s = item
+    url = s["url"].replace("{}", quote(user))
+    kind = s.get("errorType"); kind = kind if isinstance(kind, list) else [kind]
+    try:
+        if s.get("regexCheck") and not re.search(s["regexCheck"], user): return
+        code, _, body = fetch(s.get("urlProbe", s["url"]).replace("{}", quote(user)), s.get("headers"), follow="response_url" not in kind, timeout=8)
+        msg = s.get("errorMsg", []); msg = [msg] if isinstance(msg, str) else msg
+        if 200 <= code < 300 and not ("message" in kind and any(m in body for m in msg)): return f"{name:<18}{url}"
+    except Exception: pass
+def username():
+    user = ask("Username", "Имя пользователя")
+    if not user: return
+    db = {k: v for k, v in database().items() if isinstance(v, dict) and "url" in v and not v.get("isNSFW") and not v.get("request_method")}
+    top = "GitHub GitLab Reddit Twitch YouTube TikTok Instagram Pinterest Steam Roblox SoundCloud Spotify Vimeo Medium DeviantART Flickr Patreon Telegram Snapchat Replit Codecademy HackerRank LeetCode Chess Lichess Duolingo Wikipedia Scratch Keybase Pastebin".split()
+    names = [n for n in top if n in db]; names += [n for n in db if n not in names][:max(0, 60 - len(names))]
+    print(DIM + t(f"  Checking {len(names)} sites...", f"  Проверяю сайтов: {len(names)}...") + OFF)
+    with ThreadPoolExecutor(20) as p: lines([r for r in p.map(lambda n: check((n, db[n]), user), names) if r])
+    print(DIM + t("  Same name does not mean same person.", "  Одинаковый ник не значит один человек.") + OFF)
+def github():
+    show(js("https://api.github.com/users/" + quote(ask("Username", "Имя пользователя"))), "login name bio company location blog public_repos followers following created_at".split())
+def ip_ports(): show(js("https://internetdb.shodan.io/" + ip_in()))
+def reverse_ip(): lines(fetch("https://api.hackertarget.com/reverseiplookup/?q=" + ip_in())[2].splitlines())
+def ssl_cert():
+    h = host()
+    with ssl.create_default_context().wrap_socket(socket.create_connection((h, 443), 8), server_hostname=h) as s: c = s.getpeercert()
+    for k in ("subject", "issuer"): show({k: [v for r in c[k] for _, v in r]})
+    show(c, ["notBefore", "notAfter"]); show({"SANs": [v for _, v in c.get("subjectAltName", [])]})
+def wayback():
+    u = quote(ask("Site", "Сайт"), safe="")
+    for label, n in ((t("First", "Первый"), 1), (t("Latest", "Последний"), -1)):
+        d = js(f"https://web.archive.org/cdx/search/cdx?url={u}&output=json&limit={n}", timeout=40)
+        lines([f"{label}: https://web.archive.org/web/{d[1][1]}/{d[1][2]}"] if len(d) > 1 else [])
+def email_sec():
+    d = ask("Domain", "Домен").split("@")[-1]
+    for label, name, tag in (("SPF", d, "v=spf1"), ("DMARC", "_dmarc." + d, "v=DMARC1")):
+        hit = [x for x in doh(name, "TXT") if tag in x]
+        print(f"  {label}: " + (GRN + " ".join(hit) if hit else RED + t("missing", "нет записи")) + OFF)
+def ip_whois(): show(js("https://rdap.org/ip/" + ip_in()), "name handle startAddress endAddress country type".split())
+
+# ---------- web ----------
+def headers():
+    code, h, _ = fetch(web(ask("URL", "URL")))
+    print("  HTTP", code); show(dict(h.items()))
+def dork():
+    q = ask("Keywords", "Ключевые слова")
+    for op, en, ru in (("site:", "Site", "Сайт"), ("filetype:", "File type", "Тип файла"), ("intitle:", "Word in title", "Слово в заголовке")):
+        v = ask(en + " (optional)", ru + " (необязательно)")
+        if v: q += f" {op}{v}"
+    base = {"g": "https://www.google.com/search?q=", "b": "https://www.bing.com/search?q=", "d": "https://duckduckgo.com/?q="}
+    url = base.get(ask("Engine g/b/d", "Поисковик g/b/d", "g"), base["g"]) + quote_plus(q)
+    lines([url])
+    if ask("Open? y/n", "Открыть? y/n", "n") == "y": webbrowser.open(url)
+def expand():
+    u = web(ask("Short URL", "Короткая ссылка"))
+    for i in range(15):
+        code, h, _ = fetch(u, follow=False)
+        print(f"  {i + 1}. [{code}] {u}")
+        if not (300 <= code < 400 and h.get("Location")): break
+        u = urljoin(u, h["Location"])
+def port_scan():
+    print(DIM + t("  Only scan hosts you own or may test.", "  Сканируйте только свои или разрешённые хосты.") + OFF)
+    ip = socket.gethostbyname(host())
+    def probe(p):
+        with socket.socket() as s:
+            s.settimeout(0.8); return p if s.connect_ex((ip, p)) == 0 else None
+    with ThreadPoolExecutor(20) as ex:
+        lines([f"{p} open" for p in ex.map(probe, [21,22,23,25,53,80,110,143,443,445,465,587,993,995,3306,3389,5432,5900,6379,8080,8443,25565]) if p])
+def ping():
+    h = ask("Host", "Хост", "roblox.com")
+    for _ in range(4):
+        s = time.perf_counter()
+        socket.create_connection((h, 443), 5).close()
+        print(f"  {h}: {(time.perf_counter() - s) * 1000:.0f} ms"); time.sleep(0.5)
+def open_roblox(): webbrowser.open("https://www.roblox.com")
+def robots():
+    code, _, body = fetch(urljoin(web(ask("Site", "Сайт")), "/robots.txt"))
+    print(f"  HTTP {code}\n{body[:4000]}")
+def site_info():
+    page = fetch(web(ask("Site", "Сайт")))[2]
+    m = re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
+    show({"title": m.group(1).strip() if m else "-"})
+    for tag in re.findall(r"<meta\s[^>]*>", page, re.I):
+        a = {k.lower(): v for k, _, v in re.findall(r"""([\w:-]+)\s*=\s*(["'])(.*?)\2""", tag, re.S)}
+        k = a.get("property") or a.get("name") or ""
+        if k == "description" or k.startswith("og:"): show({k: a.get("content")})
+def sec_headers():
+    h = fetch(web(ask("Site", "Сайт")))[1]
+    want = ["Strict-Transport-Security", "Content-Security-Policy", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy"]
+    for w in want: print(f"  {GRN + '✔' if h.get(w) else RED + '✘'} {w}{OFF}")
+    n = sum(bool(h.get(w)) for w in want)
+    print(f"  {t('Score', 'Оценка')}: {n}/{len(want)}  [{'█' * n}{'░' * (len(want) - n)}]")
+
+# ---------- roblox ----------
+def rbx_user():
+    body = json.dumps({"usernames": [ask("Username", "Имя пользователя")], "excludeBannedUsers": False}).encode()
+    d = js("https://users.roblox.com/v1/usernames/users", data=body, headers={"Content-Type": "application/json"})["data"]
+    if not d: return lines([])
+    show(js(f"https://users.roblox.com/v1/users/{d[0]['id']}"), "id name displayName created isBanned description".split())
+def rbx_game():
+    pid = int(ask("Place ID (from game URL)", "Place ID (из ссылки на игру)"))
+    uid = js(f"https://apis.roblox.com/universes/v1/places/{pid}/universe")["universeId"]
+    show(js(f"https://games.roblox.com/v1/games?universeIds={uid}")["data"][0], "name playing visits favoritedCount maxPlayers created updated".split())
+def rbx_group():
+    d = js(f"https://groups.roblox.com/v1/groups/{int(ask('Group ID', 'ID группы'))}")
+    show(d, ["name", "memberCount", "description"])
+    show({"owner": (d.get("owner") or {}).get("username")})
+
+# ---------- fun ----------
+def text(): return ask("Text", "Текст")
+def vapor(): lines(["".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else "\u3000" if c == " " else c for c in text())])
+def leet(): lines([text().translate(str.maketrans("aAeEiIoOsStT", "443311005577"))])
+def flip():
+    m = str.maketrans("abcdefghijklmnopqrstuvwxyz.,?!'()", "ɐqɔpǝɟƃɥᴉɾʞlɯuodbɹsʇnʌʍxʎz˙'¿¡,)(")
+    lines([text().lower().translate(m)[::-1]])
+def hacker():
+    lines([random.choice("Shadow Null Ghost Cyber Void Toxic Zero Crimson".split()) + random.choice("Byte Reaper Fox Kumquat Viper Daemon Skull".split()) + str(random.randint(10, 999))])
+def coin():
+    for i in range(24):
+        print("\r  " + "|/-\\"[i % 4] + " ", end="", flush=True); time.sleep(0.03 + i * 0.004)
+    print("\r  " + secrets.choice([t("HEADS", "ОРЁЛ"), t("TAILS", "РЕШКА")]))
+def rand_game():
+    name, pid = random.choice([("Adopt Me!", 920587237), ("Brookhaven", 4924922222), ("Blox Fruits", 2753915549), ("Tower of Hell", 1962086868), ("Murder Mystery 2", 142823291), ("Arsenal", 286090429), ("Jailbreak", 606849621), ("Natural Disaster Survival", 189707), ("Work at a Pizza Place", 192800), ("DOORS", 6516141723)])
+    lines([name])
+    if ask("Join? y/n", "Зайти? y/n", "n") == "y": webbrowser.open(f"https://www.roblox.com/games/{pid}")
+
+# ---------- utils ----------
+def sysinfo(): show({"OS": platform.platform(), "Machine": platform.machine(), "Python": platform.python_version(), "CPUs": os.cpu_count()})
+def password():
+    n = min(max(int(ask("Length", "Длина", "20")), 8), 128)
+    lines(["".join(secrets.choice(string.ascii_letters + string.digits + "!@#$%^&*-_=+?") for _ in range(n))])
+def hashes():
+    b = text().encode()
+    show({a: hashlib.new(a, b).hexdigest() for a in ("md5", "sha1", "sha256", "sha512")})
+def b64():
+    if ask("Encode or decode? e/d", "Кодировать или декодировать? e/d", "e") == "d":
+        lines([base64.b64decode(text()).decode("utf-8", "replace")])
+    else: lines([base64.b64encode(text().encode()).decode()])
+def zone(cc, force=False):
+    os.makedirs(HOME, exist_ok=True)
+    path = os.path.join(HOME, cc + ".zone")
+    if force or not os.path.exists(path):
+        code, _, body = fetch(f"https://www.ipdeny.com/ipblocks/data/countries/{cc}.zone")
+        if code != 200: raise RuntimeError(f"HTTP {code}")
+        with open(path, "w") as f: f.write(body)
+    with open(path) as f: return [ipaddress.ip_network(x) for x in f.read().split()]
+def ip_gen():
+    cc = ask("Country code", "Код страны", "us").lower()
+    if not re.fullmatch("[a-z]{2}", cc): return
+    nets = zone(cc)
+    for net in random.choices(nets, [n.num_addresses for n in nets], k=min(int(ask("How many", "Сколько", "5")), 50)):
+        lines([net[random.randrange(net.num_addresses)]])
+def update():
+    database(True)
+    if os.path.isdir(HOME):
+        for f in os.listdir(HOME):
+            if f.endswith(".zone"): zone(f[:-5], True)
+    lines([t("Databases updated.", "Базы обновлены.")])
+
+def help_():
+    lines([t("number = run a tool", "номер = запустить"), t("i o w r f u = sections", "i o w r f u = разделы"),
+           t("n / next = next section", "n / next = следующий раздел"), t("l / lang = EN / RU", "l / lang = EN / RU"), t("q / quit / exit = quit", "q / quit / exit = выход")])
+def about(): lines(["KUMQUAT multi-tool v1.0", t("Kumquat really runs this. Be kind, stay hidden.", "Только открытые данные. Не нарушайте закон.")])
+
+def I(f, name, en, ru): return f, name, en, ru
+S = {
+"i": ("INFO", [I(help_, "Help", "list of commands", "список команд"), I(about, "About", "about this tool", "о программе")]),
+"o": ("OSINT", [
+ I(ip_lookup, "IP Lookup", "IP data + proxy / hosting / mobile flags", "данные об IP + прокси / хостинг / мобильный"),
+ I(domain_info, "Domain Info", "WHOIS / RDAP domain data", "данные домена WHOIS / RDAP"),
+ I(dns_lookup, "DNS Lookup", "A / AAAA records + reverse DNS", "записи A / AAAA + обратный DNS"),
+ I(subdomains, "Subdomains", "from certificate transparency (crt.sh)", "поддомены из логов сертификатов (crt.sh)"),
+ I(email_mx, "Email MX", "MX records via Cloudflare DoH", "MX-записи через Cloudflare DoH"),
+ I(username, "Username Tracker", "40+ sites (Sherlock database)", "поиск ника на 40+ сайтах (база Sherlock)"),
+ I(github, "GitHub Lookup", "public profile data", "открытые данные профиля"),
+ I(ip_ports, "IP Ports", "ports / hostnames / vulns (Shodan InternetDB)", "порты / имена / уязвимости (Shodan InternetDB)"),
+ I(reverse_ip, "Reverse IP", "domains on the same IP (HackerTarget)", "домены на том же IP (HackerTarget)"),
+ I(ssl_cert, "SSL Certificate", "issuer, dates, SANs", "издатель, даты, SAN"),
+ I(wayback, "Wayback Machine", "first and latest snapshots", "первый и последний снимки"),
+ I(email_sec, "Email Security", "SPF and DMARC records", "записи SPF и DMARC"),
+ I(ip_whois, "IP Whois", "network registration data (RDAP)", "регистрация сети (RDAP)")]),
+"w": ("WEB", [
+ I(headers, "URL Headers", "response headers", "заголовки ответа"),
+ I(dork, "Dork Builder", "Google / Bing / DuckDuckGo queries", "конструктор поисковых запросов"),
+ I(expand, "Expand URL", "redirect chain and final address", "цепочка редиректов"),
+ I(port_scan, "Port Scan", "quick check of common ports", "быстрая проверка популярных портов"),
+ I(ping, "Ping Host", "latency check", "проверка задержки"),
+ I(open_roblox, "Open Roblox Site", "open roblox.com", "открыть roblox.com"),
+ I(robots, "Robots.txt", "rules of a site", "правила сайта"),
+ I(site_info, "Site Info", "title / description / Open Graph", "заголовок / описание / Open Graph"),
+ I(sec_headers, "Security Headers", "HSTS / CSP check with a score", "проверка HSTS / CSP с оценкой")]),
+"r": ("ROBLOX", [
+ I(rbx_user, "User Lookup", "public Roblox profile", "открытый профиль Roblox"),
+ I(rbx_game, "Game Info", "players, visits, favorites", "игроки, визиты, избранное"),
+ I(rbx_group, "Group Info", "name, members, owner", "название, участники, владелец")]),
+"f": ("FUN", [
+ I(vapor, "Vaporwave Text", "ｖａｐｏｒｗａｖｅ style", "стиль ｖａｐｏｒｗａｖｅ"),
+ I(leet, "Leet Speak", "l33t speak", "текст в l33t"),
+ I(flip, "Upside Down", "ʇxǝʇ uʍop ǝpᴉsdn", "перевёрнутый текст (латиница)"),
+ I(hacker, "Hacker ID", "random nickname", "случайный ник"),
+ I(coin, "Coin Flip", "spin animation", "подбросить монету"),
+ I(rand_game, "Random Game", "random Roblox game", "случайная игра Roblox")]),
+"u": ("UTILS", [
+ I(sysinfo, "System Info", "OS / Python", "ОС / Python"),
+ I(password, "Password Generator", "crypto-strong password", "надёжный пароль"),
+ I(hashes, "Hash Text", "md5 / sha1 / sha256 / sha512", "хеши текста"),
+ I(b64, "Base64 Enc/Dec", "encode / decode", "кодировать / декодировать"),
+ I(ip_gen, "IP Generator", "IPs from country ranges (ipdeny)", "IP из диапазонов стран (ipdeny)"),
+ I(update, "Update Databases", "refresh local databases", "обновить локальные базы")])}
+# ===== KUMQUAT ADD-ONS: paste this whole block right above "def main():" =====
+
+# ---------- extra osint / web ----------
+def my_ip(): show(js("http://ip-api.com/json/?fields=query,country,city,isp,proxy,hosting"))
+def dns_all():
+    d = ask("Domain", "Домен")
+    for k in ("A", "AAAA", "CNAME", "MX", "NS", "TXT", "CAA"):
+        for x in doh(d, k): print(f"  {DIM}{k:<7}{BONE}{x}{OFF}")
+def security_txt():
+    code, _, body = fetch(urljoin(web(ask("Site", "Сайт")), "/.well-known/security.txt"))
+    print(f"  HTTP {code}\n{body[:3000] if code == 200 else ''}")
+def sitemap():
+    code, _, body = fetch(urljoin(web(ask("Site", "Сайт")), "/sitemap.xml"))
+    print("  HTTP", code); lines(re.findall(r"<loc>\s*(.*?)\s*</loc>", body)[:40])
+
+# ---------- extra roblox ----------
+def rbx_id():
+    body = json.dumps({"usernames": [ask("Username", "Имя пользователя")]}).encode()
+    d = js("https://users.roblox.com/v1/usernames/users", data=body, headers={"Content-Type": "application/json"})["data"]
+    if not d: raise RuntimeError(t("user not found", "пользователь не найден"))
+    return d[0]["id"]
+def rbx_counts():
+    i = rbx_id()
+    show({k: str(js(f"https://friends.roblox.com/v1/users/{i}/{k}/count")["count"]) for k in ("friends", "followers", "followings")})
+def rbx_groups():
+    d = js(f"https://groups.roblox.com/v2/users/{rbx_id()}/groups/roles")["data"]
+    lines([f"{g['group']['name']}  ({g['role']['name']})" for g in d[:40]])
+def rbx_avatar():
+    d = js(f"https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds={rbx_id()}&size=420x420&format=Png")["data"]
+    lines([x["imageUrl"] for x in d])
+
+# ---------- extra fun ----------
+def dice():
+    n = min(max(int(ask("How many dice", "Сколько кубиков", "2")), 1), 20)
+    r = [secrets.randbelow(6) + 1 for _ in range(n)]
+    lines([f"{r} = {sum(r)}"])
+def ball():
+    lines([secrets.choice([t("Yes", "Да"), t("No", "Нет"), t("Maybe", "Возможно"), t("Ask later", "Спроси позже")]) if text() else "?"])
+def caesar():
+    s, k = text(), int(ask("Shift (negative to decode)", "Сдвиг (минус = расшифровать)", "3"))
+    a, A = string.ascii_lowercase, string.ascii_uppercase
+    k %= 26
+    lines([s.translate(str.maketrans(a + A, a[k:] + a[:k] + A[k:] + A[:k]))])
+def morse():
+    codes = ".- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --..".split()
+    m = dict(zip(string.ascii_lowercase, codes))
+    lines([" ".join(m.get(c, "/" if c == " " else c) for c in text().lower())])
+def guess():
+    n = secrets.randbelow(100) + 1
+    for i in range(1, 8):
+        g = int(ask(f"Try {i}/7, number 1-100", f"Попытка {i}/7, число 1-100"))
+        if g == n: return lines([t("You win!", "Победа!")])
+        lines([t("Higher", "Больше") if g < n else t("Lower", "Меньше")])
+    lines([t("The number was ", "Было число ") + str(n)])
+
+# ---------- extra utils ----------
+def leaked():
+    import getpass
+    p = getpass.getpass(t(" Password (hidden): ", " Пароль (скрыт): "))
+    if not p: return
+    h = hashlib.sha1(p.encode()).hexdigest().upper()
+    body = fetch("https://api.pwnedpasswords.com/range/" + h[:5])[2]   # only 5 hash chars are sent
+    found = dict(x.split(":") for x in body.split())
+    n = found.get(h[5:])
+    print(RED + t(f"  Leaked {n} times. Change it!", f"  Утёк {n} раз. Смените его!") if n else GRN + t("  Not found in known leaks.", "  В известных утечках не найден."), OFF)
+def file_hash():
+    h = hashlib.sha256()
+    with open(ask("File path", "Путь к файлу").strip('"'), "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""): h.update(chunk)
+    lines([h.hexdigest()])
+def subnet():
+    n = ipaddress.ip_network(ask("Network", "Сеть", "192.168.1.0/24"), strict=False)
+    show({"network": str(n.network_address), "netmask": str(n.netmask), "last": str(n[-1]), "addresses": str(n.num_addresses)})
+def timestamp():
+    v = ask("Unix time (empty = now)", "Unix-время (пусто = сейчас)")
+    s = float(v) if v else time.time()
+    show({"unix": str(int(s)), "local": time.ctime(s), "utc": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(s))})
+def uuid_gen():
+    import uuid
+    lines([uuid.uuid4() for _ in range(5)])
+def json_pretty(): print(json.dumps(json.loads(ask("JSON (one line)", "JSON (одной строкой)")), indent=2, ensure_ascii=False))
+
+# ---------- register in menus ----------
+S["o"][1].extend([
+ I(my_ip, "My IP", "your public IP and provider", "ваш внешний IP и провайдер"),
+ I(dns_all, "DNS Records", "all main record types", "все основные DNS-записи")])
+S["w"][1].extend([
+ I(security_txt, "Security.txt", "security contact of a site", "контакт по безопасности сайта"),
+ I(sitemap, "Sitemap", "pages listed in sitemap.xml", "страницы из sitemap.xml")])
+S["r"][1].extend([
+ I(rbx_counts, "Friend Counts", "friends / followers / following", "друзья / подписчики / подписки"),
+ I(rbx_groups, "User Groups", "public groups and roles", "открытые группы и роли"),
+ I(rbx_avatar, "Avatar Image", "headshot link", "ссылка на аватар")])
+S["f"][1].extend([
+ I(dice, "Dice", "roll dice", "бросить кубики"),
+ I(ball, "Magic 8-Ball", "ask a question", "задай вопрос"),
+ I(caesar, "Caesar Cipher", "encrypt / decrypt", "шифр Цезаря (латиница)"),
+ I(morse, "Morse Code", "text to Morse", "текст в морзянку (латиница)"),
+ I(guess, "Guess Number", "mini game", "угадай число")])
+S["u"][1].extend([
+ I(leaked, "Leak Check", "is YOUR password leaked? (HIBP)", "утёк ли ВАШ пароль? (HIBP)"),
+ I(file_hash, "File Hash", "sha256 of a file", "sha256 файла"),
+ I(subnet, "Subnet Calc", "CIDR calculator", "калькулятор подсетей"),
+ I(timestamp, "Timestamp", "Unix time converter", "конвертер Unix-времени"),
+ I(uuid_gen, "UUID", "5 random UUIDs", "5 случайных UUID"),
+ I(json_pretty, "JSON Format", "pretty-print JSON", "форматировать JSON")])
+
+# ===== END OF ADD-ONS =====
+# ===== KUMQUAT ADD-ONS 2: paste this whole block above "def main():" too =====
+# (anywhere after the S = {...} dict exists — e.g. right after the first add-on block)
+
+# ---------- raw bytes fetch (favicon hashing needs un-decoded bytes) ----------
+def fetch_bytes(url, timeout=12):
+    req = R.Request(url, headers={"User-Agent": UA})
+    with R.urlopen(req, timeout=timeout) as r:
+        return r.code, r.read(2_000_000)
+
+def murmur3_32(data, seed=0):
+    c1, c2 = 0xcc9e2d51, 0x1b873593
+    h1 = seed
+    length = len(data)
+    end = (length // 4) * 4
+    for i in range(0, end, 4):
+        k1 = data[i] | (data[i+1] << 8) | (data[i+2] << 16) | (data[i+3] << 24)
+        k1 = (k1 * c1) & 0xFFFFFFFF
+        k1 = ((k1 << 15) | (k1 >> 17)) & 0xFFFFFFFF
+        k1 = (k1 * c2) & 0xFFFFFFFF
+        h1 ^= k1
+        h1 = ((h1 << 13) | (h1 >> 19)) & 0xFFFFFFFF
+        h1 = (h1 * 5 + 0xe6546b64) & 0xFFFFFFFF
+    k1, rem = 0, length & 3
+    if rem == 3: k1 ^= data[end + 2] << 16
+    if rem >= 2: k1 ^= data[end + 1] << 8
+    if rem >= 1:
+        k1 ^= data[end]
+        k1 = (k1 * c1) & 0xFFFFFFFF
+        k1 = ((k1 << 15) | (k1 >> 17)) & 0xFFFFFFFF
+        k1 = (k1 * c2) & 0xFFFFFFFF
+        h1 ^= k1
+    h1 ^= length
+    h1 ^= h1 >> 16
+    h1 = (h1 * 0x85ebca6b) & 0xFFFFFFFF
+    h1 ^= h1 >> 13
+    h1 = (h1 * 0xc2b2ae35) & 0xFFFFFFFF
+    h1 ^= h1 >> 16
+    return h1
+
+# ---------- extra osint (all passive / public data, no scanning of third parties) ----------
+def asn_info():
+    ip = ip_in()
+    d = js(f"https://stat.ripe.net/data/network-info/data.json?resource={ip}")["data"]
+    show({"asn": ", ".join(d.get("asns") or []), "prefix": d.get("prefix")})
+def tor_check():
+    ip = ip_in()
+    body = fetch("https://check.torproject.org/torbulkexitlist", timeout=20)[2]
+    print(f"  {GRN + t('Known Tor exit node.', 'Известный узел выхода Tor.') if ip in body.split() else RED + t('Not a known Tor exit node.', 'Не найден в списке узлов выхода Tor.')}{OFF}")
+def dnsbl():
+    ip = ip_in()
+    rev = ".".join(reversed(ip.split(".")))
+    for bl in ("zen.spamhaus.org", "bl.spamcop.net", "b.barracudacentral.org", "dnsbl.sorbs.net"):
+        hit = doh(f"{rev}.{bl}", "A")
+        print(f"  {BONE}{bl:<24}{OFF}" + (RED + t("LISTED ", "В СПИСКЕ ") + ",".join(hit) if hit else GRN + t("clean", "чисто")) + OFF)
+def cloud_check():
+    ip = ipaddress.ip_address(ip_in())
+    hits = []
+    try:
+        if any(ip in ipaddress.ip_network(p["ip_prefix"]) for p in js("https://ip-ranges.amazonaws.com/ip-ranges.json", timeout=20)["prefixes"]): hits.append("AWS")
+    except Exception: pass
+    try:
+        if any(ip in ipaddress.ip_network(p["ipv4Prefix"]) for p in js("https://www.gstatic.com/ipranges/goog.json", timeout=20)["prefixes"] if "ipv4Prefix" in p): hits.append("Google")
+    except Exception: pass
+    try:
+        if any(ip in ipaddress.ip_network(c) for c in fetch("https://www.cloudflare.com/ips-v4/", timeout=20)[2].split()): hits.append("Cloudflare")
+    except Exception: pass
+    lines(hits or [t("Not in checked ranges (AWS/Google/Cloudflare).", "Не найден в проверенных диапазонах (AWS/Google/Cloudflare).")])
+def favicon_hash():
+    site = web(ask("Site", "Сайт"))
+    code, data = fetch_bytes(urljoin(site, "/favicon.ico"))
+    if code != 200 or not data: raise RuntimeError(t("no favicon found", "favicon не найден"))
+    h = murmur3_32(base64.encodebytes(data))
+    if h >= 0x80000000: h -= 0x100000000
+    lines([f"mmh3: {h}", "https://www.shodan.io/search?query=http.favicon.hash%3A" + str(h)])
+def github_org():
+    show(js("https://api.github.com/orgs/" + quote(ask("Org name", "Имя организации"))), "login name description blog location public_repos followers created_at".split())
+def github_repo():
+    show(js("https://api.github.com/repos/" + ask("owner/repo", "владелец/репозиторий")), "full_name description language stargazers_count forks_count open_issues_count created_at pushed_at".split())
+def geocode():
+    d = js("https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + quote(ask("Address / place", "Адрес / место")))
+    if not d: return lines([])
+    show({"lat": d[0]["lat"], "lon": d[0]["lon"], "name": d[0].get("display_name")})
+def reverse_geocode():
+    lat, lon = ask("Latitude", "Широта"), ask("Longitude", "Долгота")
+    show({"address": js(f"https://nominatim.openstreetmap.org/reverse?format=json&lat={lat}&lon={lon}").get("display_name")})
+
+# ---------- extra web ----------
+def http_methods():
+    req = R.Request(web(ask("URL", "URL")), method="OPTIONS", headers={"User-Agent": UA})
+    try:
+        with R.urlopen(req, timeout=10) as r: allow = r.headers.get("Allow", "")
+    except E.HTTPError as err: allow = err.headers.get("Allow", "")
+    lines([m.strip() for m in allow.split(",")] if allow else [])
+def page_hash():
+    body = fetch(web(ask("URL", "URL")))[2]
+    show({"sha256": hashlib.sha256(body.encode()).hexdigest(), "length": str(len(body))})
+
+# ---------- extra utils ----------
+def b32():
+    if ask("Encode or decode? e/d", "Кодировать или декодировать? e/d", "e") == "d":
+        lines([base64.b32decode(text()).decode("utf-8", "replace")])
+    else: lines([base64.b32encode(text().encode()).decode()])
+def urlenc():
+    from urllib.parse import unquote
+    if ask("Encode or decode? e/d", "Кодировать или декодировать? e/d", "e") == "d": lines([unquote(text())])
+    else: lines([quote(text())])
+def mac_gen():
+    b = [secrets.randbelow(256) for _ in range(6)]
+    b[0] = (b[0] & 0xFC) | 0x02
+    lines([":".join(f"{x:02x}" for x in b)])
+def color_conv():
+    s = text().strip().lstrip("#")
+    if "," in s:
+        r, g, bl = (int(x) for x in s.split(","))
+        lines(["#%02x%02x%02x" % (r, g, bl)])
+    else:
+        lines([f"{int(s[0:2], 16)}, {int(s[2:4], 16)}, {int(s[4:6], 16)}"])
+DICE_WORDS = "apple river stone cloud tiger quiet harbor maple orbit velvet ember frost glacier meadow coral desert thunder violet willow canyon amber cedar dune falcon granite horizon island jungle kettle lagoon marble nectar opal pepper quartz raven summit timber umbra valley walnut xenon yonder zephyr blossom crimson drift forge glimmer".split()
+def diceware():
+    import math
+    n = min(max(int(ask("Words", "Слов", "6")), 3), 10)
+    lines(["-".join(secrets.choice(DICE_WORDS) for _ in range(n))])
+    print(DIM + f"  ~{n * math.log2(len(DICE_WORDS)):.0f} bits" + OFF)
+def entropy():
+    import math
+    p = text()
+    pool = (26 if any(c.islower() for c in p) else 0) + (26 if any(c.isupper() for c in p) else 0) \
+         + (10 if any(c.isdigit() for c in p) else 0) + (33 if any(not c.isalnum() for c in p) else 0)
+    show({"length": str(len(p)), "charset size": str(pool), "bits": f"{(len(p) * math.log2(pool)) if pool else 0:.1f}"})
+
+# ---------- extra fun ----------
+def rps():
+    choices = {"r": "rock", "p": "paper", "s": "scissors"}
+    me = ask("rock/paper/scissors r/p/s", "камень/ножницы/бумага r/p/s", "r")
+    me = me if me in choices else "r"
+    cpu = secrets.choice(list(choices))
+    beats = {"r": "s", "p": "r", "s": "p"}
+    res = t("Draw.", "Ничья.") if me == cpu else (t("You win!", "Победа!") if beats[me] == cpu else t("You lose.", "Поражение."))
+    lines([f"{choices[me]} vs {choices[cpu]}: {res}"])
+QUOTES = ["Stay curious.", "Measure twice, cut once.", "Code is read more than it is written.",
+          "Simplicity is the ultimate sophistication.", "Done is better than perfect.", "Small steps still move forward."]
+def quote_rand(): lines([secrets.choice(QUOTES)])
+def banner():
+    w = ask("Word (letters A-Z, I/K/M/Q/U/T/N/F/O/S/W/E/B/R/L/X work best)", "Слово (буквы A-Z)", "KUMQUAT").upper()
+    if all(c in F for c in w): big(w)
+    else: lines([t("Only these letters are supported: " + "".join(sorted(F)), "Поддерживаются только буквы: " + "".join(sorted(F)))])
+LOREM = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua".split()
+def lorem():
+    n = min(max(int(ask("Words", "Слов", "30")), 5), 200)
+    out = " ".join(LOREM[i % len(LOREM)] for i in range(n)) + "."
+    lines([out[0].upper() + out[1:]])
+
+# ---------- extra info (about this tool itself) ----------
+def stats(): [show({S[k][0]: str(len(S[k][1]))}) for k in S]
+def sources():
+    lines(["ip-api.com", "rdap.org", "cloudflare-dns.com", "crt.sh", "sherlockproject.xyz", "internetdb.shodan.io",
+           "hackertarget.com", "web.archive.org", "roblox.com APIs", "api.github.com", "ipdeny.com",
+           "pwnedpasswords.com (k-anonymity, only 5 hash chars leave your machine)", "stat.ripe.net",
+           "check.torproject.org", "ip-ranges.amazonaws.com", "gstatic.com/ipranges", "cloudflare.com/ips-v4",
+           "nominatim.openstreetmap.org"])
+def changelog():
+    lines(["v1.0  initial release",
+           "v1.1  +20 tools: my ip, dns all, security.txt, sitemap, roblox extras, misc fun & utils",
+           "v1.2  +24 tools: asn/tor/dnsbl/cloud/favicon lookups, geocoding, github org/repo, http methods, page hash, base32, url enc, mac/color tools, diceware, entropy, rps, quotes, banner, lorem"])
+
+# ---------- register in menus ----------
+S["i"][1].extend([
+ I(stats, "Tool Stats", "how many tools per section", "сколько инструментов в разделе"),
+ I(sources, "Sources", "every external service this tool calls", "все внешние сервисы, которые использует программа"),
+ I(changelog, "Changelog", "version history", "история версий")])
+S["o"][1].extend([
+ I(asn_info, "ASN / BGP Info", "announcing network for an IP (RIPEstat)", "сеть, анонсирующая IP (RIPEstat)"),
+ I(tor_check, "Tor Exit Check", "is this IP a known Tor exit node", "известный ли это узел выхода Tor"),
+ I(dnsbl, "Blacklist Check", "spam/abuse blocklists (Spamhaus etc.)", "спам-блэклисты (Spamhaus и др.)"),
+ I(cloud_check, "Cloud Provider Check", "is this IP in AWS / Google / Cloudflare ranges", "входит ли IP в диапазоны AWS / Google / Cloudflare"),
+ I(favicon_hash, "Favicon Hash", "Shodan-style mmh3 hash + search link", "хеш favicon в стиле Shodan + ссылка на поиск"),
+ I(github_org, "GitHub Org Lookup", "public organization data", "открытые данные организации"),
+ I(github_repo, "GitHub Repo Lookup", "stars, forks, language, issues", "звёзды, форки, язык, issues"),
+ I(geocode, "Geocode", "address to lat/lon (OpenStreetMap)", "адрес в координаты (OpenStreetMap)"),
+ I(reverse_geocode, "Reverse Geocode", "lat/lon to address (OpenStreetMap)", "координаты в адрес (OpenStreetMap)")])
+S["w"][1].extend([
+ I(http_methods, "HTTP Methods", "allowed methods via OPTIONS", "разрешённые методы (OPTIONS)"),
+ I(page_hash, "Page Hash", "sha256 fingerprint of a page's HTML", "sha256-отпечаток HTML страницы")])
+S["u"][1].extend([
+ I(b32, "Base32 Enc/Dec", "encode / decode", "кодировать / декодировать"),
+ I(urlenc, "URL Enc/Dec", "percent-encode / decode", "процентное кодирование / декодирование"),
+ I(mac_gen, "Random MAC", "locally-administered MAC address", "локально администрируемый MAC-адрес"),
+ I(color_conv, "Color Converter", "HEX <-> RGB", "HEX <-> RGB"),
+ I(diceware, "Diceware Passphrase", "word-based passphrase + entropy estimate", "парольная фраза из слов + оценка энтропии"),
+ I(entropy, "Password Entropy", "estimate bits of entropy", "оценка энтропии пароля")])
+S["f"][1].extend([
+ I(rps, "Rock Paper Scissors", "play a quick round", "сыграть раунд"),
+ I(quote_rand, "Random Quote", "built-in quote list", "случайная цитата"),
+ I(banner, "Custom Banner", "big ASCII text from the KUMQUAT font", "большой ASCII-текст шрифтом KUMQUAT"),
+ I(lorem, "Lorem Ipsum", "placeholder text generator", "генератор текста-рыбы")])
+
+# ===== END OF ADD-ONS 2 =====
+# ===== KUMQUAT ADD-ONS 3: paste above "def main():" too =====
+# Reads GPS coordinates already embedded in a JPEG's own EXIF metadata.
+# This does NOT analyze photo content (no scene/landmark recognition) -
+# it only decodes location data the camera/phone itself wrote into the file.
+# Most photos from social media / messaging apps have this stripped on upload.
+
+import struct as _struct
+
+def _exif_ifd_value(data, p, tiff_le, typ, count):
+    sizes = {1:1,2:1,3:2,4:4,5:8,9:4,10:8}
+    size = sizes.get(typ, 1) * count
+    en = "<" if tiff_le else ">"
+    if size <= 4:
+        raw = data[p:p+size]
+    else:
+        off = _struct.unpack(en+"I", data[p:p+4])[0]
+        raw = data[off:off+size]
+    if typ == 2:
+        return raw.split(b"\x00", 1)[0].decode("ascii", "replace")
+    if typ in (5, 10):
+        n = "i" if typ == 10 else "I"
+        return [(_struct.unpack(en+n+n, raw[i*8:i*8+8])) for i in range(count)]
+    if typ in (4, 9):
+        fmt = "I" if typ == 4 else "i"
+        vals = list(_struct.unpack(en + fmt*count, raw[:4*count]))
+        return vals[0] if count == 1 else vals
+    return raw
+
+def _read_ifd(data, offset, tiff_le):
+    en = "<" if tiff_le else ">"
+    n = _struct.unpack(en+"H", data[offset:offset+2])[0]
+    out, p = {}, offset + 2
+    for _ in range(n):
+        tag, typ, count = _struct.unpack(en+"HHI", data[p:p+8])
+        out[tag] = _exif_ifd_value(data, p+8, tiff_le, typ, count)
+        p += 12
+    return out
+
+def _dms_to_dd(rationals, ref):
+    d = rationals[0][0] / rationals[0][1]
+    m = rationals[1][0] / rationals[1][1]
+    s = rationals[2][0] / rationals[2][1]
+    dd = d + m / 60 + s / 3600
+    return -dd if ref in ("S", "W") else dd
+
+def exif_gps():
+    path = ask("Image file path (.jpg)", "Путь к файлу изображения (.jpg)").strip('"')
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:2] != b"\xff\xd8":
+        return lines([t("Not a JPEG file - only JPEG EXIF is supported.", "Не JPEG-файл - поддерживается только JPEG EXIF.")])
+    pos, exif = 2, None
+    while pos < len(data) - 4:
+        if data[pos] != 0xFF: break
+        marker = data[pos + 1]
+        if marker == 0xDA: break  # start of entropy-coded data, no more markers to read
+        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+            pos += 2; continue
+        seg_len = _struct.unpack(">H", data[pos+2:pos+4])[0]
+        if marker == 0xE1 and data[pos+4:pos+10] == b"Exif\x00\x00":
+            exif = data[pos+10:pos+2+seg_len]
+            break
+        pos += 2 + seg_len
+    if exif is None:
+        return lines([t("No EXIF data found in this image.", "В изображении нет данных EXIF.")])
+    tiff_le = exif[0:2] == b"II"
+    en = "<" if tiff_le else ">"
+    ifd0_off = _struct.unpack(en+"I", exif[4:8])[0]
+    ifd0 = _read_ifd(exif, ifd0_off, tiff_le)
+    gps_off = ifd0.get(0x8825)
+    if not gps_off:
+        return lines([t("This image's EXIF has no GPS data.", "В EXIF этого изображения нет данных GPS.")])
+    gps = _read_ifd(exif, gps_off, tiff_le)
+    lat, lon = gps.get(2), gps.get(4)
+    if not lat or not lon:
+        return lines([t("This image's EXIF has no GPS coordinates.", "В EXIF этого изображения нет координат GPS.")])
+    latd = _dms_to_dd(lat, gps.get(1, "N"))
+    lond = _dms_to_dd(lon, gps.get(3, "E"))
+    lines([f"{latd:.6f}, {lond:.6f}", f"https://www.google.com/maps?q={latd:.6f},{lond:.6f}"])
+
+S["o"][1].append(
+ I(exif_gps, "Photo GPS (EXIF)", "GPS coords already embedded in a JPEG's own metadata", "GPS-координаты, уже встроенные в метаданные JPEG"))
+
+# ===== END OF ADD-ONS 3 =====
+# ===== KUMQUAT ADD-ONS 4: paste above "def main():" too =====
+# Adds a brand-new top-level section: MAPS.
+# The section letter "m" is picked up automatically by the menu/next-section
+# logic in main() since it just does order = list(S) - no other edits needed.
+
+def _parse_latlon(s):
+    matches = [m for m in re.findall(r"([-+]?\d+(?:\.\d+)?)\s*°?\s*([NnSsEeWw]?)", s) if m[0]]
+    if len(matches) < 2:
+        return None
+    def val(num, ref):
+        v = float(num)
+        return -abs(v) if ref.upper() in ("S", "W") else v
+    return val(*matches[0]), val(*matches[1])
+
+def open_map():
+    s = ask("Coordinates (e.g. 40.7128,-74.0060 or 40.7128N 74.0060W)", "Координаты (например 40.7128,-74.0060 или 40.7128N 74.0060W)")
+    pair = _parse_latlon(s)
+    if not pair:
+        return lines([t("Could not find two coordinates in that input.", "Не удалось найти две координаты во вводе.")])
+    lat, lon = pair
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return lines([t("Latitude must be -90..90 and longitude -180..180.", "Широта должна быть -90..90, долгота -180..180.")])
+    url = f"https://www.google.com/maps?q={lat:.6f},{lon:.6f}"
+    lines([f"{lat:.6f}, {lon:.6f}", url])
+    if ask("Open in browser? y/n", "Открыть в браузере? y/n", "y") == "y":
+        webbrowser.open(url)
+
+def coord_distance():
+    import math
+    p1, p2 = _parse_latlon(ask("First point (lat,lon)", "Первая точка (широта,долгота)")), \
+              _parse_latlon(ask("Second point (lat,lon)", "Вторая точка (широта,долгота)"))
+    if not p1 or not p2:
+        return lines([t("Could not read one of those coordinate pairs.", "Не удалось прочитать одну из пар координат.")])
+    (lat1, lon1), (lat2, lon2) = p1, p2
+    r1, r2 = math.radians(lat1), math.radians(lat2)
+    dphi, dlmb = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
+    h = math.sin(dphi / 2) ** 2 + math.cos(r1) * math.cos(r2) * math.sin(dlmb / 2) ** 2
+    km = 2 * 6371.0 * math.asin(math.sqrt(h))
+    show({"km": f"{km:.2f}", "miles": f"{km * 0.621371:.2f}"})
+
+S["m"] = ("MAPS", [
+ I(open_map, "Open Coordinates", "paste lat,lon and view/open it on a map", "вставьте широту,долготу — посмотреть на карте"),
+ I(coord_distance, "Distance Between Points", "great-circle distance between two lat,lon pairs", "расстояние между двумя точками (широта,долгота)")])
+
+# ===== END OF ADD-ONS 4 =====
+def main():
+    global LANG
+    os.system("")
+    for s in (sys.stdout, sys.stdin):
+        if hasattr(s, "reconfigure"): s.reconfigure(encoding="utf-8", errors="replace")
+    order, cur = list(S), "i"
+    clear()
+    if not beside([""] * 11 + big_rows("KUMQUAT")):
+        print(BONE + SKULL + OFF); big("KUMQUAT")
+    ask("Press Enter", "Нажмите Enter")
+    while True:
+        clear(); title, items = S[cur]; rows = big_rows(title)
+        rows.append(DRED + "═" * 66 + OFF)
+        rows.append("  " + "  ".join(f"{RED + '[' + k + '] ' + S[k][0] if k == cur else DIM + k + ' ' + S[k][0]}{OFF}" for k in order))
+        rows.append(DRED + "─" * 66 + OFF)
+        for n, (_, name, en, ru) in enumerate(items, 1):
+            rows.append(f"  {RED}[{n:02}]{BONE} {name:<19} {DIM}{t(en, ru)}{OFF}")
+        rows.append(DRED + "═" * 66 + OFF)
+        rows.append(DIM + t("  n next | l lang EN/RU | q quit", "  n далее | l язык EN/RU | q выход") + OFF)
+        if not beside(rows): print("\n".join(rows))
+        c = ask("Choice", "Выбор").lower()
+        if c in ("q", "quit", "exit"): break
+        elif c in ("l", "lang"): LANG ^= 1
+        elif c in ("n", "next"): cur = order[(order.index(cur) + 1) % len(order)]
+        elif c in S: cur = c
+        elif c.isdigit() and 0 < int(c) <= len(items):
+            print()
+            try: items[int(c) - 1][0]()
+            except KeyboardInterrupt: print()
+            except Exception as err: print(f"{RED}  {t('Error', 'Ошибка')}: {err}{OFF}")
+            ask("\n Enter to continue", "\n Enter чтобы продолжить")
+
+if __name__ == "__main__":
+    try: main()
+    except (KeyboardInterrupt, EOFError): print(OFF)
